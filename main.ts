@@ -1,20 +1,14 @@
-// A working best-site-01 entry (Node 22, standard library only): the site is this directory's app/ folder, plain
-// static files a browser opens at app/index.html (ES modules, CSS, no build step), its content held in its own files:
-// nothing it runs, styles or shows loads over the network. The program hands it in: it copies app/ and screenshots/
-// from beside this file to /output and writes /output/dossier.json, the summary the judge reads (your screenshots, the
-// first load's files and bytes, and your source), with the vendored make.fun library. Leave vendor/makefun-frontend.ts
-// as it is: the scorer requires dossier.json to be byte for byte what its own copy writes.
+// Hand-in program for the national statistics site: the site lives in app/ next to this
+// file as plain static files, and this program copies app/ and screenshots/ into the
+// output directory, then asks the vendored make.fun library to write dossier.json there.
+// vendor/makefun-frontend.ts stays untouched: the scorer rebuilds the dossier from its
+// own copy and the two must match byte for byte.
 //
-// A starting point, not a winner: a plain recipe collection, a list of recipes and a page for each. Build the site the
-// brief asks for in app/ (its content, ease of use, a phone layout, its look), put 3 or 4 PNG or JPEG screenshots of
-// it running in screenshots/ (the first by name is the cover; one may be a 390 x 844 phone view; shots.json says which
-// views this starter's were taken of), and run it.
-//
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
+// To try it locally: `node serve.ts`, then open http://localhost:8080.
+// Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-frontend.ts';
@@ -27,10 +21,26 @@ cpSync(join(here, 'app'), join(out, 'app'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
 if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
 
-// The scorer's own caps (reference/gate.json): only text_max_bytes shapes the bytes; the others refuse an entry the
-// scorer would refuse (more than 4 screenshots or one over 256 KiB; more than 993 files and directories in app/ or
-// 16 MiB of app files: app/ counts beside /output's own 1000-entry cap, its screenshots/ and dossier.json).
+// The caps below come from the scorer's gate: only text_max_bytes changes the bytes
+// written; the rest refuse an entry the scorer would refuse (over 4 screenshots, one
+// over 256 KiB, over 993 app files/directories, or over 16 MiB of app files).
 writeFileSync(
   join(out, 'dossier.json'),
   buildDossier(out, { text_max_bytes: 163840, screenshots: { max: 4, max_bytes: 262144 }, app_max_files: 993, app_max_bytes: 16777216 }),
 );
+
+// Check the hand-in before calling it done: read the dossier back, measure it, and
+// count the screenshots it carries. A dossier over the platform's 1.5 MiB cap, or one
+// with fewer than the 3 screenshots the brief asks for, stops the run here instead
+// of being handed in broken.
+const dossierPath = join(out, 'dossier.json');
+const dossierSize = statSync(dossierPath).size;
+const dossier = JSON.parse(readFileSync(dossierPath, 'utf8'));
+const shotCount = Array.isArray(dossier.images) ? dossier.images.length : 0;
+if (dossierSize > 1572864) {
+  throw new Error(`dossier.json is ${dossierSize} bytes, over the 1.5 MiB limit`);
+}
+if (shotCount < 3) {
+  throw new Error(`dossier.json holds ${shotCount} screenshots, fewer than the 3 required`);
+}
+console.log(`dossier.json: ${dossierSize} bytes, ${shotCount} screenshots`);
